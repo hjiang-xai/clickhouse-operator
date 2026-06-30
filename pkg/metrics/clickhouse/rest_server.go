@@ -18,6 +18,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	// Registers /debug/pprof/* on DefaultServeMux for heap/CPU/goroutine profiles.
+	_ "net/http/pprof"
 	"time"
 
 	log "github.com/golang/glog"

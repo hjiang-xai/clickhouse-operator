@@ -17,6 +17,8 @@ package operator
 import (
 	"fmt"
 	"net/http"
+	// Registers /debug/pprof/* on DefaultServeMux for heap/CPU/goroutine profiles.
+	_ "net/http/pprof"
 
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"

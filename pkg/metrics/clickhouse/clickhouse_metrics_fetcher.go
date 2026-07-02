@@ -142,16 +142,23 @@ const (
 type MetricsFetcher struct {
 	connectionParams *clickhouse.EndpointConnectionParams
 	tablesRegexp     string
+	// metricsFilter drops matching system-metric names while scanning query
+	// results so they never enter the in-memory Table buffer. Nil means keep all.
+	metricsFilter MetricsFilter
 }
 
-// NewMetricsFetcher creates new clickhouse fetcher object
+// NewMetricsFetcher creates new clickhouse fetcher object.
+// metricsFilter may be nil (no exclusions). When set, matching metric names from
+// the system metrics query are dropped during scan and never buffered.
 func NewMetricsFetcher(
 	endpointConnectionParams *clickhouse.EndpointConnectionParams,
 	tablesRegexp string,
+	metricsFilter MetricsFilter,
 ) *MetricsFetcher {
 	return &MetricsFetcher{
 		connectionParams: endpointConnectionParams,
 		tablesRegexp:     tablesRegexp,
+		metricsFilter:    metricsFilter,
 	}
 }
 
@@ -179,11 +186,12 @@ func (f *MetricsFetcher) buildMetricsSQL() string {
 }
 
 // getClickHouseQueryMetrics requests metrics data from ClickHouse.
-// Exclusion of "noisy" metrics is enforced solely by the writer-side filter
-// (see CHIPrometheusWriter.metricsFilter). A SQL-side filter was tried and
-// dropped: wrapping the UNION-ALL chain in `FROM (...) WHERE NOT (...)` left
-// the metrics query returning zero rows across restart-then-scrape windows;
-// the writer-side filter is sufficient and avoids that fragility.
+// Matching excludeRegexp names are dropped during scan (see appendMetricRow)
+// so they never enter the in-memory buffer. A pure SQL-side filter was tried
+// and dropped: wrapping the UNION-ALL chain in `FROM (...) WHERE NOT (...)`
+// left the metrics query returning zero rows across restart-then-scrape windows.
+// Go-side filtering during scan avoids that fragility while still cutting
+// peak heap vs only filtering at Prometheus write time.
 func (f *MetricsFetcher) getClickHouseQueryMetrics(ctx context.Context) (Table, error) {
 	return f.clickHouseQueryScanRows(
 		ctx,
@@ -191,11 +199,20 @@ func (f *MetricsFetcher) getClickHouseQueryMetrics(ctx context.Context) (Table, 
 		func(rows *sql.Rows, data *Table) error {
 			var metric, value, description, _type string
 			if err := rows.Scan(&metric, &value, &description, &_type); err == nil {
-				*data = append(*data, []string{metric, value, description, _type})
+				f.appendMetricRow(data, metric, value, description, _type)
 			}
 			return nil
 		},
 	)
+}
+
+// appendMetricRow appends a system-metrics row unless metricsFilter excludes it.
+// Nil-safe: a nil filter (or nil fetcher filter field) keeps every row.
+func (f *MetricsFetcher) appendMetricRow(data *Table, metric, value, description, _type string) {
+	if f.metricsFilter != nil && f.metricsFilter.IsExcluded(metric) {
+		return
+	}
+	*data = append(*data, []string{metric, value, description, _type})
 }
 
 // getClickHouseSystemParts requests data sizes from ClickHouse

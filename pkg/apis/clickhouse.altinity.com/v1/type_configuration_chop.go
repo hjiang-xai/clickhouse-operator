@@ -440,8 +440,9 @@ type OperatorConfigClickHouseMetrics struct {
 	TablesRegexp string `json:"tablesRegexp" yaml:"tablesRegexp"`
 	// ExcludeRegexp specifies a list of regexps to match ClickHouse metric names to exclude.
 	// Regexps are matched against internal metric names before Prometheus normalization and prefixing.
-	// A list (not a single regexp like TablesRegexp) because the writer-side filter evaluates
-	// each pattern independently against each metric name — N regexps, OR-of-matches semantics.
+	// Applied during metrics collection (row scan) so excluded series are not buffered, and again
+	// at write time as a safety net. A list (not a single regexp like TablesRegexp) because the
+	// filter evaluates each pattern independently against each metric name — OR-of-matches semantics.
 	ExcludeRegexp []string `json:"excludeRegexp" yaml:"excludeRegexp"`
 }
 

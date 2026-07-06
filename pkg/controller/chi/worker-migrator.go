@@ -105,6 +105,7 @@ func (w *worker) migrateTables(ctx context.Context, host *api.Host, opts *migrat
 			M(host).F().
 			Error("ERROR add tables failed on shard/host:%d/%d cluster:%s err:%v",
 				host.Runtime.Address.ShardIndex, host.Runtime.Address.ReplicaIndex, host.Runtime.Address.ClusterName, err)
+		return err
 	}
 
 	w.a.V(1).
@@ -185,3 +186,7 @@ func (w *worker) ensureClusterSchemer(host *api.Host) *schemer.ClusterSchemer {
 
 	return w.schemer
 }
+
+/*
+Schema migration can fail (discovery timeout, CREATE error, etc.), but those errors were logged and discarded instead of stopping the host reconcile. The operator still marked the host as tables-created and continued to include it in remote_servers as if migration succeeded. Distributed queries then routed traffic to a shard that was up but had no local tables, producing “table does not exist” / Code 279. Because the host was already recorded as schema-complete, later reconciles often skipped migration entirely, so the empty schema could stick until manual intervention.
+*/
